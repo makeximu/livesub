@@ -11,6 +11,8 @@ public sealed class OverlaySettings
     public double FontScale { get; set; } = 50;
     public bool ShowEnglish { get; set; } = true;
     public string AsrEngine { get; set; } = "whisper";
+    public string BailianRegion { get; set; } = "cn-beijing";
+    public string BailianWorkspace { get; set; } = "";
     public string SourceLanguage { get; set; } = "en";
 }
 

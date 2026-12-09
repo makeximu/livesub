@@ -1,12 +1,13 @@
 # LiveSub
 
-Windows 本地系统音频字幕：捕获浏览器或任意应用的声音，用 Windows 实时字幕或本地 Whisper 识别，再由本地 Qwen 翻译成简体中文，显示在可调整的悬浮字幕中。识别和翻译都在本机完成，不会上传音频。
+LiveSub 捕获 Windows 播放设备的声音，在悬浮窗显示双语字幕。Windows 实时字幕和 Whisper 模式在本机识别、翻译。选择「阿里云实时同传」后，所选播放设备的音频会发送到用户配置的阿里云百炼业务空间。
 
 ![LiveSub](docs/screenshot.png)
 
 ## 功能
 
 - WASAPI 系统音频回环捕获，不需要虚拟声卡。
+- 阿里云实时同传使用 `qwen3.8-livetranslate-flash-realtime`，自动识别输入语种，流式显示原文和中文，支持北京、新加坡地域。
 - Windows 实时字幕识别（Windows 11 22H2+，需要英语/日语/韩语语言包）。
 - 本地 Whisper 识别；`.en` 模型只支持英文，日语/韩语需要多语言模型。
 - 本地 Qwen2.5 GGUF 翻译，支持英语、日语、韩语 → 简体中文。
@@ -22,7 +23,14 @@ Windows 本地系统音频字幕：捕获浏览器或任意应用的声音，用
 - `LiveSub-<version>-win-x64.zip`：便携版。解压后运行 `LiveSub.exe`，不需要安装，也不需要管理员权限。
 - `LiveSub-<version>-setup.exe`：中文安装向导，按用户安装（默认 `%LOCALAPPDATA%\Programs\LiveSub`），创建开始菜单快捷方式，可从“应用和功能”卸载。
 
-模型不随安装包分发。首次使用时在应用内下载，默认保存到 `%LOCALAPPDATA%\LiveSub\models`，大约需要 2 GB 磁盘空间。安装包未做代码签名，Windows SmartScreen 可能提示“未知发布者”；便携版同样可用。
+本地模式所需的模型可在应用内下载，默认保存到 `%LOCALAPPDATA%\LiveSub\models`，大约需要 2 GB 磁盘空间。阿里云模式无需下载模型。
+
+## 用耳机验证阿里云实时同传
+
+1. 解压完整的 Windows x64 便携包，双击 `LiveSub.exe`。在「识别引擎」中选择「阿里云实时同传」。
+2. 点击「百炼设置」，选择地域，填写该地域的业务空间 ID 和 API Key 并保存。密钥保存在当前用户的 Windows 凭据管理器，可在此窗口替换或清除。
+3. 在 Windows 和 LiveSub 里选中同一副耳机，点击「开始字幕」，用浏览器连续播放两三句英文。观察悬浮窗上行的英文和下行的中文是否随同一句更新。
+4. 暂停视频，等上一句结束后对麦克风说话，应无新字幕。继续播放，点击「停止字幕」，字幕应立即停止更新。用于 Zoom 时，将其「扬声器」设为刚验证的耳机。
 
 ## Windows SmartScreen / 安装提示
 

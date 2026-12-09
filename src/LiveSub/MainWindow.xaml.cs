@@ -23,6 +23,7 @@ public partial class MainWindow : Window
 
     private readonly OverlayWindow _overlay = new();
     private SubtitlePipeline? _pipeline;
+    private BailianSession? _cloud;
     private bool _running;
     private bool _starting;
     private bool _adjusting;
@@ -50,8 +51,9 @@ public partial class MainWindow : Window
         {
             new AsrEngineOption("whisper", "本地 Whisper"),
             new AsrEngineOption("captions", "Windows 实时字幕"),
+            new AsrEngineOption("bailian", "阿里云实时同传"),
         };
-        EngineCombo.SelectedIndex = _overlay.AsrEngine == "captions" ? 1 : 0;
+        EngineCombo.SelectedIndex = _overlay.AsrEngine switch { "captions" => 1, "bailian" => 2, _ => 0 };
         SourceLanguageCombo.ItemsSource = SourceLanguages.All;
         SourceLanguageCombo.SelectedItem = SourceLanguages.Get(_overlay.SourceLanguage);
         _initializing = false;
@@ -157,7 +159,7 @@ public partial class MainWindow : Window
         if (!_running)
             StatusText.Text = option.Id == "captions"
                 ? "识别引擎：Windows 实时字幕（本机识别，需 Win11 22H2+ 和对应语言包）"
-                : "识别引擎：本地 Whisper";
+                : IsCloud ? "阿里云实时同传 · 点击百炼设置配置凭据" : "识别引擎：本地 Whisper";
     }
 
     private void SourceLanguageCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -177,6 +179,7 @@ public partial class MainWindow : Window
     {
         var language = CurrentSourceLanguage;
         LanguageHintText.Text = $"系统声音 · {language.DisplayName} → 中文";
+        if (IsCloud) LanguageHintText.Text = "自动识别英文语音 → 简体中文";
         if (IsCaptionsEngine)
         {
             AudioStatusText.Text = $"Windows 实时字幕 · 本机识别 · 系统字幕语言需为{language.DisplayName}";
@@ -186,11 +189,17 @@ public partial class MainWindow : Window
     }
 
     private bool IsCaptionsEngine => EngineCombo.SelectedItem is AsrEngineOption { Id: "captions" };
+    private bool IsCloud => EngineCombo.SelectedItem is AsrEngineOption { Id: "bailian" };
 
     private void ApplyEngineState()
     {
         if (EngineCombo == null) return;
         var captions = IsCaptionsEngine;
+        LanguageButton.IsEnabled = !IsCloud;
+        SourceLanguageCombo.Visibility = IsCloud ? Visibility.Collapsed : Visibility.Visible;
+        SourceLanguageLabel.Visibility = SourceLanguageCombo.Visibility;
+        StartButton.Content = IsCloud ? "开始字幕" : "开始翻译";
+        UpdateLanguageUi();
         DeviceCombo.IsEnabled = !captions;
         RefreshDevicesButton.IsEnabled = !captions;
         SystemCaptionsButton.Visibility = captions ? Visibility.Visible : Visibility.Collapsed;
@@ -337,6 +346,12 @@ public partial class MainWindow : Window
 
     private void ModelBadge_Click(object sender, RoutedEventArgs e)
     {
+        if (IsCloud)
+        {
+            new BailianSettingsWindow(_overlay) { Owner = this }.ShowDialog();
+            UpdateModelBadge();
+            return;
+        }
         var before = ModelSelectionStore.Load();
         var window = new ModelsWindow { Owner = this };
         window.ShowDialog();
@@ -350,6 +365,13 @@ public partial class MainWindow : Window
 
     private void UpdateModelBadge()
     {
+        if (IsCloud)
+        {
+            ModelBadgeText.Text = "百炼设置 · 阿里云实时同传";
+            ModelDot.Fill = MutedBrush;
+            ModelBadgeButton.ToolTip = "配置地域、业务空间和 API Key；开始后上传所选设备的播放音频";
+            return;
+        }
         var selection = ModelSelectionStore.Load();
         var asr = ModelCatalog.GetAsr(selection.AsrId);
         var translation = ModelCatalog.GetTranslation(selection.TranslationId);
@@ -411,6 +433,7 @@ public partial class MainWindow : Window
     private async Task StartAsync()
     {
         if (_starting || _running) return;
+        if (IsCloud) { await StartCloudAsync(); return; }
 
         var isCaptions = IsCaptionsEngine;
         var source = CurrentSourceLanguage;
@@ -679,6 +702,63 @@ public partial class MainWindow : Window
         return result.ToArray();
     }
 
+    private async Task StartCloudAsync()
+    {
+        var session = new BailianSession();
+        _cloud = session;
+        _running = true;
+        var history = new Dictionary<string, HistoryItem>();
+        // UI 队列中可能还有上一会话的事件，停止或重启后直接忽略。
+        session.Caption += value => Dispatcher.BeginInvoke(() =>
+        {
+            if (_cloud != session) return;
+            if (value.Current) _overlay.ShowCloudCaption(value);
+            if (value.English.Length + value.Chinese.Length == 0) return;
+            var exists = history.TryGetValue(value.Id, out var row);
+            if (row == null)
+            {
+                AddHistory(value.English, value.Chinese, value.Final);
+                history[value.Id] = History[^1];
+            }
+            else { row.English = value.English; row.Chinese = value.Chinese; row.Final = value.Final; }
+            // 用原文 ID 将服务端回包对应到历史记录的新增或更新。
+            session.Trace($"history={(exists ? "update" : "add")} source={value.Id} en.length={value.English.Length} zh.length={value.Chinese.Length} final={value.Final} current={value.Current}");
+        });
+        session.Level += level => Dispatcher.BeginInvoke(() => { if (_cloud == session) LevelBar.Value = level; });
+        session.Diagnostic += AppPaths.Log;
+        session.WaitingForText += waiting => Dispatcher.BeginInvoke(() =>
+        {
+            if (_cloud != session) return;
+            StatusText.Text = waiting ? "已采集到声音，正在等待百炼字幕。持续无字幕时请停止后重新开始。" : "实时同传中";
+        });
+        session.Failed += reason => Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            if (_cloud != session) return;
+            await StopAsync();
+            StatusText.Text = reason;
+        }));
+        EngineCombo.IsEnabled = DeviceCombo.IsEnabled = RefreshDevicesButton.IsEnabled = ModelBadgeButton.IsEnabled = false;
+        StartButton.Content = "停止字幕";
+        try
+        {
+            var uri = BailianSession.Endpoint(_overlay.BailianWorkspace, _overlay.BailianRegion);
+            var key = BailianCredentials.Read() ?? throw new ArgumentException("请在百炼设置中保存 API Key");
+            StatusText.Text = "正在连接阿里云百炼…";
+            _overlay.Clear();
+            _overlay.SetCaption("", "", StatusText.Text);
+            await session.StartAsync(uri, key, (DeviceCombo.SelectedItem as RenderDevice)?.Id);
+            if (_cloud != session) return;
+            StatusText.Text = "实时同传中 · 正在采集播放设备";
+            _overlay.SetCaption("", "", "阿里云实时同传");
+        }
+        catch (Exception ex)
+        {
+            if (_cloud != session) return;
+            await StopAsync();
+            StatusText.Text = ex is ArgumentException or IOException ? ex.Message : "启动失败，请检查网络、播放设备、地域和百炼凭据";
+        }
+    }
+
     private async Task StopAsync()
     {
         if (!_running) return;
@@ -686,6 +766,12 @@ public partial class MainWindow : Window
         UpdateSystemCaptionsButton();
         StartButton.IsEnabled = false;
         StatusText.Text = "正在停止…";
+        if (_cloud is { } cloud)
+        {
+            _cloud = null;
+            await cloud.StopAsync();
+            ModelBadgeButton.IsEnabled = true;
+        }
         if (_pipeline != null)
         {
             await _pipeline.DisposeAsync();
@@ -783,6 +869,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            if (_cloud is { } cloud) { _cloud = null; await cloud.StopAsync(); }
             if (_pipeline != null) await _pipeline.DisposeAsync();
         }
         catch { }

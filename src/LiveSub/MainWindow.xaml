@@ -96,7 +96,7 @@
                         <StackPanel Grid.Column="0" Orientation="Horizontal">
                             <TextBlock Text="识别引擎" VerticalAlignment="Center" FontSize="10.5" Foreground="{StaticResource Secondary}"/>
                             <ComboBox x:Name="EngineCombo" Width="150" Height="26" FontSize="11" VerticalContentAlignment="Center" Margin="6,0,10,0" SelectionChanged="EngineCombo_SelectionChanged" AutomationProperties.AutomationId="EngineCombo"/>
-                            <TextBlock Text="原文语言" VerticalAlignment="Center" FontSize="10.5" Foreground="{StaticResource Secondary}"/>
+                            <TextBlock x:Name="SourceLanguageLabel" Text="原文语言" VerticalAlignment="Center" FontSize="10.5" Foreground="{StaticResource Secondary}"/>
                             <ComboBox x:Name="SourceLanguageCombo" Width="82" Height="26" FontSize="11" VerticalContentAlignment="Center" Margin="6,0,0,0" SelectionChanged="SourceLanguageCombo_SelectionChanged" AutomationProperties.AutomationId="SourceLanguageCombo"/>
                         </StackPanel>
                         <TextBlock Grid.Column="1" x:Name="AudioStatusText" Text="输出设备：系统默认（推荐，跟随当前播放设备）" FontSize="10.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="识别方式说明"/>

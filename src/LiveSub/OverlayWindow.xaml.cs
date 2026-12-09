@@ -52,6 +52,23 @@ public partial class OverlayWindow : Window
     public double FontScale => _settings.FontScale;
     public bool ShowEnglish => _settings.ShowEnglish;
     public string AsrEngine => _settings.AsrEngine;
+    internal string BailianRegion => _settings.BailianRegion;
+    internal string BailianWorkspace => _settings.BailianWorkspace;
+    internal void SaveBailian(string region, string workspace)
+    {
+        _settings.BailianRegion = region;
+        _settings.BailianWorkspace = workspace;
+        SettingsStore.Save(_settings);
+    }
+
+    // 同时替换两行，避免原文修订或切句时沿用上一句的译文。
+    internal void ShowCloudCaption(BilingualCaption value)
+    {
+        _captions.Clear();
+        _captions.Add(new OverlayCaption { English = value.English, Chinese = value.Chinese, Final = value.Final });
+        RebuildCaptions();
+        UpdateAutoHeight();
+    }
     public string SourceLanguage => _settings.SourceLanguage;
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -199,7 +216,7 @@ public partial class OverlayWindow : Window
         foreach (var caption in _captions)
         {
             var item = new StackPanel { Margin = new Thickness(0, 0, 0, 3) };
-            var showEnglish = _settings.ShowEnglish && !string.IsNullOrWhiteSpace(caption.English);
+            var showEnglish = (_settings.ShowEnglish || AsrEngine == "bailian") && !string.IsNullOrWhiteSpace(caption.English);
             if (showEnglish)
             {
                 item.Children.Add(CreateOutlinedText(

@@ -19,6 +19,8 @@ public readonly record struct AudioCaptureStatus(
 public sealed class AudioCaptureService : IDisposable
 {
     public event Action<float[]>? SegmentReady;
+    // 云端直接消费重采样后的连续样本，不经过本地分句。
+    public event Action<float[], int>? SamplesReady;
     public event Action<float>? LevelChanged;
     public event Action<string>? Error;
     public event Action<AudioCaptureStatus>? StatusChanged;
@@ -223,6 +225,13 @@ public sealed class AudioCaptureService : IDisposable
 
             if (read <= 0)
             {
+                // 无播放流时 WASAPI 可能不回调，用等时静音让云端结束上一句。
+                if (SamplesReady != null && Environment.TickCount64 - lastProcessed >= 100)
+                {
+                    Array.Clear(readBuffer);
+                    SamplesReady.Invoke(readBuffer, readBuffer.Length);
+                    lastProcessed = Environment.TickCount64;
+                }
                 if (segmenter.IsSpeaking && !idleFlushed &&
                     Environment.TickCount64 - lastProcessed >= 650)
                 {
@@ -260,6 +269,11 @@ public sealed class AudioCaptureService : IDisposable
                 if (level > 0.01f) AppPaths.Log($"Audio level={level:0.0000}");
             }
 
+            if (SamplesReady != null)
+            {
+                SamplesReady.Invoke(readBuffer, read);
+                continue;
+            }
             for (var i = 0; i < read; i++) pending.Add(readBuffer[i]);
 
             var offset = 0;
