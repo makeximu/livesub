@@ -30,6 +30,8 @@ internal sealed class BailianCaptions
                 if (source.Length == 0) return null;
                 _sourceOf[id] = source;
                 _translationOf[source] = id;
+                // 关联事件本身已确认原文编号，允许译文在英文草稿之前上屏。
+                EnsureSource(source);
                 id = source;
                 break;
             case "conversation.item.input_audio_transcription.delta":

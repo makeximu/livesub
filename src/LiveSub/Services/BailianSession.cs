@@ -56,17 +56,17 @@ internal sealed class BailianSession
     }
 
     // 启停均由 UI 线程调用，握手结束后再打开回环采集设备。
-    public async Task StartAsync(Uri uri, string key, string? device)
+    public async Task StartAsync(Uri uri, string key, string? device, string turnDetection = "server_vad", bool usePlaybackDevice = true)
     {
         using var handshake = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
         handshake.CancelAfter(TimeSpan.FromSeconds(20));
-        Trace("start turn_detection=server_vad");
+        Trace($"start turn_detection={turnDetection}");
         _socket.Options.SetRequestHeader("Authorization", "Bearer " + key);
         await _socket.ConnectAsync(uri, handshake.Token);
         await ExpectAsync("session.created", handshake.Token);
         await SendAsync(new { type = "session.update", session = new {
             input_modalities = new[] { "audio" }, output_modalities = new[] { "text" },
-            audio = new { input = new { format = new { type = "pcm", sample_rate = 16000 }, turn_detection = new { type = "server_vad" } } },
+            audio = new { input = new { format = new { type = "pcm", sample_rate = 16000 }, turn_detection = new { type = turnDetection } } },
             translation = new { language = "zh" }
         } }, handshake.Token);
         await ExpectAsync("session.updated", handshake.Token);
@@ -74,13 +74,14 @@ internal sealed class BailianSession
         _capture.Error += _ => Failed?.Invoke("播放设备已断开或采集失败");
         _capture.LevelChanged += value => Level?.Invoke(value);
         _capture.SamplesReady += Enqueue;
-        _capture.Start(device);
+        if (usePlaybackDevice) _capture.Start(device);
         _sending = PumpAsync(true, _life.Token);
         _receiving = PumpAsync(false, _life.Token);
         _active = true;
     }
 
-    private void Enqueue(float[] samples, int count)
+    // 实测与播放设备共用编码和发送路径，录音按实际时钟送入。
+    internal void Enqueue(float[] samples, int count)
     {
         var pcm = new byte[count * 2];
         double energy = 0;
